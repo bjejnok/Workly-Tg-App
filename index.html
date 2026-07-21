@@ -5,152 +5,238 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Priority Matrix — форма</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
 <style>
-  :root { color-scheme: light dark; }
   * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; width: 100%; min-height: 100%; }
   body {
-    margin: 0; padding: 16px 16px 96px;
-    font-family: -apple-system, Segoe UI, Roboto, sans-serif; font-size: 15px;
-    background: var(--tg-theme-bg-color, #fff);
-    color: var(--tg-theme-text-color, #111);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--tg-theme-bg-color, #ffffff);
+    color: var(--tg-theme-text-color, #000000);
+    font-size: 15px; line-height: 1.5; overflow-x: hidden;
   }
-  h1 { font-size: 18px; margin: 0 0 14px; font-weight: 600; }
-  label { display: block; font-size: 13px; margin: 14px 0 5px; color: var(--tg-theme-hint-color, #888); }
-  input[type=text], textarea, input[type=datetime-local] {
-    width: 100%; padding: 11px 12px; font-size: 15px;
-    border: 1px solid var(--tg-theme-hint-color, #ccc); border-radius: 10px;
-    background: var(--tg-theme-secondary-bg-color, #f5f5f5);
-    color: var(--tg-theme-text-color, #111);
+  input, textarea, button { font-family: inherit; }
+  input:focus, textarea:focus { border-color: var(--tg-theme-button-color, #0088cc) !important; }
+  @keyframes slideInUp { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+  @keyframes shake { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+  .form-container { animation: slideInUp 0.4s ease-out; }
+  .error-message { animation: slideInUp 0.3s ease-out; }
+  .field-error { animation: shake 0.3s ease-out; }
+  .seg-btn { flex: 1; padding: 12px; border: none; border-radius: 10px; font-size: 15px; font-weight: 500; cursor: pointer; transition: all 0.2s ease; display: flex; align-items: center; justify-content: center; gap: 6px; }
+  .fld { display: flex; flex-direction: column; gap: 6px; }
+  .lbl { font-size: 13px; font-weight: 500; color: var(--tg-theme-hint-color, #999999); }
+  .req { color: var(--tg-theme-button-color, #0088cc); font-size: 14px; }
+  .inp {
+    padding: 12px; border: 1px solid var(--tg-theme-secondary-bg-color, #e0e0e0); border-radius: 10px;
+    background: var(--tg-theme-secondary-bg-color, #f0f0f0); color: var(--tg-theme-text-color, #000000);
+    font-size: 15px; transition: all 0.2s ease; outline: none; width: 100%;
   }
-  textarea { min-height: 70px; resize: vertical; font-family: inherit; }
-  .seg { display: flex; gap: 8px; }
-  .seg button {
-    flex: 1; padding: 11px; border-radius: 10px; font-size: 14px; font-weight: 600; cursor: pointer;
-    border: 1px solid var(--tg-theme-hint-color, #ccc);
-    background: var(--tg-theme-secondary-bg-color, #f5f5f5);
-    color: var(--tg-theme-text-color, #111);
-  }
-  .seg button.on { background: var(--tg-theme-button-color, #3390ec); color: var(--tg-theme-button-text-color, #fff); border-color: transparent; }
-  .seg button.high.on { background: #e24b4a; }
-  .seg button.low.on { background: #3b9c4e; }
-  .rowline { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
-  .rowline input[type=checkbox] { width: 20px; height: 20px; }
-  .hint { font-size: 12px; color: var(--tg-theme-hint-color, #888); margin-top: 4px; }
-  .hidden { display: none; }
-  #err { color: #e24b4a; font-size: 13px; margin-top: 12px; min-height: 16px; }
+  .inp.err { border: 2px solid #e24b4a; background: rgba(226,75,74,0.05); }
+  textarea.inp { min-height: 80px; resize: none; }
+  .collapsible { overflow: hidden; transition: opacity 0.3s ease, max-height 0.3s ease; }
 </style>
 </head>
 <body>
-<h1 id="heading">Новая задача</h1>
+<div style="display: flex; flex-direction: column; min-height: 100vh; background: var(--tg-theme-bg-color, #ffffff);">
+  <div style="flex: 1; overflow-y: auto; padding: 16px; padding-bottom: 120px;">
+    <div class="form-container" style="max-width: 480px; margin: 0 auto;">
+      <div style="margin-bottom: 24px;">
+        <h1 id="heading" style="margin: 0; font-size: 18px; font-weight: 600; color: var(--tg-theme-text-color, #000000);">Новая задача</h1>
+      </div>
 
-<div id="typeWrap">
-  <label>Тип</label>
-  <div class="seg">
-    <button type="button" id="typeTask" class="on">📋 Задача</button>
-    <button type="button" id="typeRem">⏰ Напоминание</button>
+      <form id="form" style="display: flex; flex-direction: column; gap: 16px;">
+        <!-- Type toggle (create mode only) -->
+        <div id="typeToggle" style="display: flex; gap: 8px;">
+          <button type="button" id="btnTask" class="seg-btn" data-value="task">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><path d="M9 11l3 3L22 4"></path></svg>
+            Задача
+          </button>
+          <button type="button" id="btnReminder" class="seg-btn" data-value="reminder">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"></circle><path d="M12 9v4m6-12h.01M6 5h.01"></path></svg>
+            Напоминание
+          </button>
+        </div>
+
+        <!-- Title -->
+        <div class="fld">
+          <label class="lbl">Название <span class="req">*</span></label>
+          <input type="text" id="title" class="inp" placeholder="Что нужно сделать" />
+        </div>
+
+        <!-- Priority -->
+        <div class="fld">
+          <label class="lbl">Приоритет</label>
+          <div style="display: flex; gap: 8px;">
+            <button type="button" id="prioHigh" class="seg-btn" data-value="high">High</button>
+            <button type="button" id="prioLow" class="seg-btn" data-value="low">Low</button>
+          </div>
+        </div>
+
+        <!-- Description -->
+        <div class="fld">
+          <label class="lbl">Описание</label>
+          <textarea id="desc" class="inp" placeholder="Детали, чеклист - [ ] пункт ..."></textarea>
+        </div>
+
+        <!-- Appearance (reminder only) -->
+        <div id="appearWrap" class="collapsible">
+          <div class="fld">
+            <label class="lbl">Появление (когда напомнить) <span class="req">*</span></label>
+            <input type="datetime-local" id="appear" class="inp" />
+          </div>
+        </div>
+
+        <!-- Deadline checkbox -->
+        <div id="dlRow" style="display: flex; align-items: center; gap: 12px; padding: 12px; background: var(--tg-theme-secondary-bg-color, #f0f0f0); border-radius: 10px; cursor: pointer;">
+          <input type="checkbox" id="dlCheck" style="width: 20px; height: 20px; cursor: pointer; accent-color: var(--tg-theme-button-color, #0088cc);" />
+          <label style="flex: 1; font-size: 15px; font-weight: 500; color: var(--tg-theme-text-color, #000000); cursor: pointer; margin: 0;">Дедлайн</label>
+        </div>
+
+        <!-- Deadline date -->
+        <div id="dlWrap" class="collapsible">
+          <input type="datetime-local" id="deadline" class="inp" />
+        </div>
+
+        <!-- Tags -->
+        <div class="fld">
+          <label class="lbl">Теги</label>
+          <input type="text" id="tags" class="inp" placeholder="jira, billing" />
+        </div>
+
+        <!-- Error -->
+        <div id="error" class="error-message" style="display: none; padding: 8px 12px; background: rgba(226,75,74,0.1); border-left: 3px solid #e24b4a; border-radius: 6px; color: #e24b4a; font-size: 13px;"></div>
+
+        <!-- Fallback submit (only when opened outside Telegram) -->
+        <button type="button" id="fallbackSubmit" style="display: none; padding: 13px; border: none; border-radius: 10px; font-size: 15px; font-weight: 600; cursor: pointer; background: var(--tg-theme-button-color, #0088cc); color: var(--tg-theme-button-text-color, #fff);">Сохранить</button>
+      </form>
+    </div>
   </div>
+  <div style="position: fixed; bottom: 0; left: 0; right: 0; height: 100px; background: linear-gradient(to top, var(--tg-theme-bg-color, #ffffff), transparent); pointer-events: none;"></div>
 </div>
-
-<label>Название *</label>
-<input type="text" id="title" placeholder="Что нужно сделать" />
-
-<label>Приоритет</label>
-<div class="seg">
-  <button type="button" id="prioHigh" class="high on">High</button>
-  <button type="button" id="prioLow" class="low">Low</button>
-</div>
-
-<label>Описание</label>
-<textarea id="desc" placeholder="Детали, чеклист - [ ] пункт ..."></textarea>
-
-<div id="appearWrap" class="hidden">
-  <label>Появление (когда напомнить) *</label>
-  <input type="datetime-local" id="appear" />
-</div>
-
-<div class="rowline">
-  <input type="checkbox" id="dlToggle" />
-  <label style="margin:0;color:inherit;font-size:15px">Дедлайн</label>
-</div>
-<div id="dlWrap" class="hidden">
-  <input type="datetime-local" id="deadline" />
-</div>
-
-<label>Теги (через запятую)</label>
-<input type="text" id="tags" placeholder="jira, billing" />
-
-<div id="err"></div>
 
 <script>
 (function () {
   var tg = window.Telegram && window.Telegram.WebApp;
-  if (tg) { tg.ready(); tg.expand(); }
-  function pad(n){ return n < 10 ? "0" + n : "" + n; }
-  function isoToLocal(iso){ if(!iso) return ""; var d = new Date(iso); if(isNaN(d)) return ""; return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())+"T"+pad(d.getHours())+":"+pad(d.getMinutes()); }
-  function localToIso(v){ if(!v) return ""; var d = new Date(v); return isNaN(d) ? "" : d.toISOString(); }
+  if (tg) { try { tg.ready(); tg.expand(); } catch (e) {} }
+  var $ = function (id) { return document.getElementById(id); };
+  function pad(n) { return n < 10 ? "0" + n : "" + n; }
+  function toLocal(iso) { if (!iso) return ""; var d = new Date(iso); if (isNaN(d)) return ""; return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + "T" + pad(d.getHours()) + ":" + pad(d.getMinutes()); }
+  function toIso(local) { if (!local) return ""; var d = new Date(local); return isNaN(d) ? "" : d.toISOString(); }
 
+  // ----- parse launch params -----
   var params = new URLSearchParams(location.search);
   var editData = null;
-  if (params.get("edit")) { try { editData = JSON.parse(params.get("edit")); } catch(e){} }
-  var type = editData ? (editData.type || "task") : (params.get("mode") === "reminder" ? "reminder" : "task");
-  var priority = "high";
+  var editRaw = params.get("edit");
+  if (editRaw) { try { editData = JSON.parse(editRaw); } catch (e) { try { editData = JSON.parse(decodeURIComponent(editRaw)); } catch (_) {} } }
+  var mode = params.get("mode") || "create";
+  var type = "task";
+  if (editData) { mode = "edit"; type = editData.type || "task"; }
+  else if (mode === "reminder") { type = "reminder"; }
+  var priority = (editData && editData.priority === "low") ? "low" : "high";
 
-  var el = function(id){ return document.getElementById(id); };
-
-  function setType(t){
-    type = t;
-    el("typeTask").classList.toggle("on", t === "task");
-    el("typeRem").classList.toggle("on", t === "reminder");
-    el("appearWrap").classList.toggle("hidden", t !== "reminder");
-    el("heading").textContent = (editData ? "Редактирование" : (t === "reminder" ? "Новое напоминание" : "Новая задача"));
+  // ----- segment styling -----
+  var ACCENT = getComputedStyle(document.body).getPropertyValue("--tg-theme-button-color") || "";
+  function segStyle(btn, active, activeBg, activeFg) {
+    btn.style.background = active ? activeBg : "var(--tg-theme-secondary-bg-color, #f0f0f0)";
+    btn.style.color = active ? activeFg : "var(--tg-theme-text-color, #000000)";
   }
-  function setPriority(p){ priority = p; el("prioHigh").classList.toggle("on", p === "high"); el("prioLow").classList.toggle("on", p === "low"); }
+  function paintType() {
+    segStyle($("btnTask"), type === "task", "var(--tg-theme-button-color, #0088cc)", "var(--tg-theme-button-text-color, #ffffff)");
+    segStyle($("btnReminder"), type === "reminder", "var(--tg-theme-button-color, #0088cc)", "var(--tg-theme-button-text-color, #ffffff)");
+  }
+  function paintPriority() {
+    segStyle($("prioHigh"), priority === "high", "#e24b4a", "#ffffff");
+    segStyle($("prioLow"), priority === "low", "#3b9c4e", "#ffffff");
+  }
 
-  el("typeTask").onclick = function(){ setType("task"); };
-  el("typeRem").onclick = function(){ setType("reminder"); };
-  el("prioHigh").onclick = function(){ setPriority("high"); };
-  el("prioLow").onclick = function(){ setPriority("low"); };
-  el("dlToggle").onchange = function(){ el("dlWrap").classList.toggle("hidden", !this.checked); };
+  function setCollapsed(el, open) {
+    if (open) { el.style.maxHeight = "500px"; el.style.opacity = "1"; el.style.marginTop = ""; }
+    else { el.style.maxHeight = "0"; el.style.opacity = "0"; }
+  }
+
+  function updateHeading() {
+    $("heading").textContent = mode === "edit" ? "Редактирование" : (type === "reminder" ? "Новое напоминание" : "Новая задача");
+  }
+  function updateAppearance() { setCollapsed($("appearWrap"), type === "reminder"); }
+
+  function setType(t) { type = t; paintType(); updateAppearance(); updateHeading(); clearError(); }
+  function setPriority(p) { priority = p; paintPriority(); }
+
+  // ----- errors -----
+  function clearError() { $("error").style.display = "none"; $("error").textContent = ""; }
+  function fieldErr(el, on) {
+    if (on) { el.classList.add("err"); el.classList.remove("field-error"); void el.offsetWidth; el.classList.add("field-error"); }
+    else { el.classList.remove("err", "field-error"); }
+  }
+  function showError(msg) { var e = $("error"); e.textContent = msg; e.style.display = "block"; }
+
+  // ----- wire events -----
+  $("btnTask").addEventListener("click", function () { setType("task"); });
+  $("btnReminder").addEventListener("click", function () { setType("reminder"); });
+  $("prioHigh").addEventListener("click", function () { setPriority("high"); });
+  $("prioLow").addEventListener("click", function () { setPriority("low"); });
+  $("title").addEventListener("input", function () { clearError(); fieldErr($("title"), false); });
+  $("appear").addEventListener("input", function () { clearError(); fieldErr($("appear"), false); });
+  $("deadline").addEventListener("input", function () { clearError(); fieldErr($("deadline"), false); });
+  $("dlRow").addEventListener("click", function (e) {
+    if (e.target !== $("dlCheck")) $("dlCheck").checked = !$("dlCheck").checked;
+    setCollapsed($("dlWrap"), $("dlCheck").checked);
+  });
+  $("dlCheck").addEventListener("change", function () { setCollapsed($("dlWrap"), $("dlCheck").checked); });
+
+  // ----- initial state -----
+  if (mode !== "create") $("typeToggle").style.display = "none";
+  paintType(); paintPriority(); updateHeading();
+  updateAppearance();
+  setCollapsed($("dlWrap"), false);
 
   if (editData) {
-    el("typeWrap").classList.add("hidden");
-    el("title").value = editData.title || "";
-    setPriority(editData.priority === "high" ? "high" : "low");
-    el("desc").value = editData.description || "";
-    el("tags").value = (editData.tags || []).join(", ");
-    if (editData.hasDeadline && editData.deadline) { el("dlToggle").checked = true; el("dlWrap").classList.remove("hidden"); el("deadline").value = isoToLocal(editData.deadline); }
-    if (editData.appearAt) el("appear").value = isoToLocal(editData.appearAt);
-  } else {
-    setPriority("high");
+    $("title").value = editData.title || "";
+    $("desc").value = editData.description || "";
+    $("tags").value = Array.isArray(editData.tags) ? editData.tags.join(", ") : (editData.tags || "");
+    if (editData.hasDeadline && editData.deadline) { $("dlCheck").checked = true; setCollapsed($("dlWrap"), true); $("deadline").value = toLocal(editData.deadline); }
+    if (editData.appearAt) $("appear").value = toLocal(editData.appearAt);
   }
-  setType(type);
 
-  function submit(){
-    var title = el("title").value.trim();
-    var err = el("err"); err.textContent = "";
-    if (!title) { err.textContent = "Укажите название."; return; }
-    var hasDeadline = el("dlToggle").checked && !!el("deadline").value;
-    if (type === "reminder" && !el("appear").value) { err.textContent = "Укажите время появления."; return; }
+  // ----- submit -----
+  function submit() {
+    clearError();
+    fieldErr($("title"), false); fieldErr($("appear"), false); fieldErr($("deadline"), false);
+    var title = $("title").value.trim();
+    var hasDeadline = $("dlCheck").checked && !!$("deadline").value;
+    if (!title) { fieldErr($("title"), true); showError("Название не может быть пустым"); return; }
+    if (type === "reminder" && !$("appear").value) { fieldErr($("appear"), true); showError("Укажите время появления напоминания"); return; }
+    if ($("dlCheck").checked && !$("deadline").value) { fieldErr($("deadline"), true); showError("Укажите дедлайн"); return; }
+
     var payload = {
       type: type,
-      id: editData ? editData.id : undefined,
       title: title,
       priority: priority,
-      description: el("desc").value,
+      description: $("desc").value,
       hasDeadline: hasDeadline,
-      deadline: hasDeadline ? localToIso(el("deadline").value) : "",
-      tags: el("tags").value.split(",").map(function(s){ return s.trim(); }).filter(Boolean)
+      tags: $("tags").value.split(",").map(function (s) { return s.trim(); }).filter(Boolean)
     };
-    if (type === "reminder") payload.appearAt = localToIso(el("appear").value);
-    if (tg) { tg.sendData(JSON.stringify(payload)); tg.close(); }
-    else { err.textContent = "Откройте эту форму из Telegram-бота."; }
+    if (editData && editData.id) payload.id = editData.id;
+    if (hasDeadline) payload.deadline = toIso($("deadline").value);
+    if (type === "reminder" && $("appear").value) payload.appearAt = toIso($("appear").value);
+
+    if (tg && tg.sendData) { tg.sendData(JSON.stringify(payload)); if (tg.close) tg.close(); }
+    else { console.log("Payload:", payload); showError("Откройте форму из Telegram-бота (данные показаны в консоли)."); }
   }
 
+  // ----- Telegram MainButton, or fallback button in a plain browser -----
   if (tg && tg.MainButton) {
-    tg.MainButton.setText(editData ? "Сохранить" : "Создать");
+    tg.MainButton.setText(mode === "edit" ? "Сохранить" : "Создать");
     tg.MainButton.show();
     tg.MainButton.onClick(submit);
+  } else {
+    var fb = $("fallbackSubmit");
+    fb.textContent = mode === "edit" ? "Сохранить" : "Создать";
+    fb.style.display = "block";
+    fb.addEventListener("click", submit);
   }
+
+  window.addEventListener("load", function () { setTimeout(function () { try { $("title").focus(); } catch (e) {} }, 200); });
 })();
 </script>
 </body>
