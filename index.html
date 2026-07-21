@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<!-- PMK-MINIAPP-VERSION: 2 (purple Outfit design) -->
+<!-- PMK-MINIAPP-VERSION: 3 (purple design + tasks tracker tab) -->
 <html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="pmk-miniapp-version" content="2">
+<meta name="pmk-miniapp-version" content="3">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -47,6 +47,13 @@
 <div style="display: flex; flex-direction: column; min-height: 100vh; background: #f5f3ff;">
   <div style="flex: 1; overflow-y: auto; padding: 28px 16px; padding-bottom: 120px;">
     <div class="form-container" id="app" style="max-width: 480px; margin: 0 auto;">
+      <!-- View tabs -->
+      <div id="viewTabs" style="display: flex; gap: 10px; margin-bottom: 20px;">
+        <button type="button" class="viewTab" data-view="create" style="flex: 1; padding: 12px; border: 2px solid transparent; border-radius: 14px; font-size: 15px; font-weight: 600; cursor: pointer; transition: all 0.2s ease;">➕ Создать</button>
+        <button type="button" class="viewTab" data-view="tasks" style="flex: 1; padding: 12px; border: 2px solid #e9d5ff; border-radius: 14px; font-size: 15px; font-weight: 600; cursor: pointer; transition: all 0.2s ease;">📋 Задачи</button>
+      </div>
+
+      <div id="createView">
       <!-- Header -->
       <div style="text-align: center; margin-bottom: 28px;">
         <h1 style="margin: 0; font-size: 28px; font-weight: 700; color: #2d1b69;" id="heading">Новая задача</h1>
@@ -118,6 +125,15 @@
           <div class="fade-in" id="error" style="padding: 12px 14px; background: rgba(236, 72, 153, 0.1); border-left: 4px solid #ec4899; border-radius: 8px; color: #be185d; font-size: 14px; font-weight: 500;"></div>
         </div>
       </form>
+      </div><!-- /createView -->
+
+      <div id="tasksView" style="display: none;">
+        <div style="text-align: center; margin-bottom: 20px;">
+          <h1 style="margin: 0; font-size: 28px; font-weight: 700; color: #2d1b69;">Мои задачи</h1>
+          <p style="margin: 8px 0 0 0; font-size: 14px; color: #8b5cf6; font-weight: 500;">Отметьте выполненные и нажмите кнопку внизу</p>
+        </div>
+        <div id="taskList" style="display: flex; flex-direction: column; gap: 20px;"></div>
+      </div>
     </div>
   </div>
 
@@ -133,6 +149,7 @@ class PriorityMatrixApp {
   constructor() {
     this.state = {
       mode: 'create',
+      currentView: 'create',
       typeValue: 'task',
       title: '',
       priority: 'high',
@@ -143,6 +160,8 @@ class PriorityMatrixApp {
       tags: '',
       editId: null,
     };
+    this.tasks = [];
+    this.selected = {};
 
     this.init();
   }
@@ -152,6 +171,7 @@ class PriorityMatrixApp {
     this.attachEventListeners();
     this.updateUI();
     this.setupTelegramIntegration();
+    if (this.state.currentView === 'tasks') this.renderTasksView();
   }
 
   parseUrlParams() {
@@ -162,7 +182,11 @@ class PriorityMatrixApp {
     const allRaw = params.get('alltags') || '';
     this.allTags = Array.from(new Set(allRaw.split(',').map(s => s.trim()).filter(Boolean)));
 
-    this.state.mode = mode;
+    const tasksRaw = params.get('tasks');
+    if (tasksRaw) { try { this.tasks = JSON.parse(tasksRaw) || []; } catch (e) { try { this.tasks = JSON.parse(decodeURIComponent(tasksRaw)) || []; } catch (_) { this.tasks = []; } } }
+
+    if (mode === 'tracker') { this.state.currentView = 'tasks'; this.state.mode = 'create'; }
+    else { this.state.mode = mode; }
 
     if (editRaw) {
       let data = null;
@@ -215,27 +239,24 @@ class PriorityMatrixApp {
       this.updateUI();
     });
 
-    document.getElementById('mainButton').addEventListener('click', () => { this.handleSubmit(); });
+    document.getElementById('mainButton').addEventListener('click', () => { this.onMainButton(); });
     document.getElementById('taskForm').addEventListener('submit', (e) => { e.preventDefault(); this.handleSubmit(); });
+    document.querySelectorAll('.viewTab').forEach(btn => btn.addEventListener('click', (e) => { e.preventDefault(); this.switchView(btn.getAttribute('data-view')); }));
   }
 
   updateUI() {
     const heading = document.getElementById('heading');
     const subheading = document.getElementById('subheading');
-    const mainButton = document.getElementById('mainButton');
 
     if (this.state.mode === 'edit') {
       heading.textContent = 'Редактирование';
       subheading.textContent = 'Обновите данные задачи';
-      mainButton.textContent = 'Сохранить';
     } else if (this.state.typeValue === 'reminder') {
       heading.textContent = 'Новое напоминание';
       subheading.textContent = 'Не забудьте важное дело';
-      mainButton.textContent = 'Создать';
     } else {
       heading.textContent = 'Новая задача';
       subheading.textContent = 'Создайте задачу в вашем списке';
-      mainButton.textContent = 'Создать';
     }
 
     const typeToggle = document.getElementById('typeToggle');
@@ -284,6 +305,151 @@ class PriorityMatrixApp {
     document.getElementById('tags').value = this.state.tags;
 
     this.renderTagSuggest();
+    this.updateViewVisibility();
+    this.updateMainButton();
+  }
+
+  switchView(v) {
+    this.state.currentView = v;
+    if (v === 'tasks') this.renderTasksView();
+    this.updateViewVisibility();
+    this.updateMainButton();
+  }
+
+  updateViewVisibility() {
+    const cv = this.state.currentView;
+    document.getElementById('createView').style.display = cv === 'create' ? '' : 'none';
+    document.getElementById('tasksView').style.display = cv === 'tasks' ? '' : 'none';
+    document.querySelectorAll('.viewTab').forEach(btn => {
+      const on = btn.getAttribute('data-view') === cv;
+      if (on) { btn.style.background = 'linear-gradient(135deg, #a78bfa, #8b5cf6)'; btn.style.color = 'white'; btn.style.border = '2px solid transparent'; }
+      else { btn.style.background = 'white'; btn.style.color = '#6d28d9'; btn.style.border = '2px solid #e9d5ff'; }
+    });
+    const tabTasks = document.querySelector('.viewTab[data-view="tasks"]');
+    if (tabTasks) tabTasks.textContent = '📋 Задачи' + ((this.tasks && this.tasks.length) ? ' (' + this.tasks.length + ')' : '');
+  }
+
+  updateMainButton() {
+    const btn = document.getElementById('mainButton');
+    if (this.state.currentView === 'create') {
+      btn.style.display = 'block';
+      btn.textContent = this.state.mode === 'edit' ? 'Сохранить' : 'Создать';
+    } else {
+      const n = Object.keys(this.selected || {}).filter(k => this.selected[k]).length;
+      if (n > 0) { btn.style.display = 'block'; btn.textContent = '✓ Выполнить (' + n + ')'; }
+      else { btn.style.display = 'none'; }
+    }
+  }
+
+  onMainButton() {
+    if (this.state.currentView === 'create') this.handleSubmit();
+    else this.submitComplete();
+  }
+
+  submitComplete() {
+    const ids = Object.keys(this.selected || {}).filter(k => this.selected[k]);
+    if (!ids.length) return;
+    const payload = { action: 'complete', ids: ids };
+    if (typeof Telegram !== 'undefined' && Telegram.WebApp && Telegram.WebApp.sendData) { Telegram.WebApp.sendData(JSON.stringify(payload)); Telegram.WebApp.close(); }
+    else { alert('✅ Выполнить: ' + JSON.stringify(ids)); }
+  }
+
+  toggleSelect(id, cardEl) {
+    this.selected = this.selected || {};
+    this.selected[id] = !this.selected[id];
+    if (cardEl) this.styleCard(cardEl, this.selected[id]);
+    this.updateMainButton();
+  }
+
+  styleCard(card, on) {
+    card.style.border = on ? '2px solid #8b5cf6' : '2px solid #e9d5ff';
+    card.style.background = on ? '#f5f3ff' : 'white';
+    const dot = card.querySelector('.selDot');
+    if (dot) { dot.style.background = on ? 'linear-gradient(135deg, #a78bfa, #8b5cf6)' : 'white'; dot.style.border = on ? '2px solid transparent' : '2px solid #c4b5fd'; dot.textContent = on ? '✓' : ''; }
+  }
+
+  renderTasksView() {
+    const list = document.getElementById('taskList');
+    if (!list) return;
+    list.innerHTML = '';
+    const tasks = this.tasks || [];
+    if (!tasks.length) {
+      const e = document.createElement('div');
+      e.style.textAlign = 'center'; e.style.color = '#8b5cf6'; e.style.padding = '30px 0'; e.style.fontWeight = '500';
+      e.textContent = 'Активных задач нет 🎉';
+      list.appendChild(e); return;
+    }
+    const now = Date.now();
+    const sod = ms => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); };
+    const todayStart = sod(now);
+    const groups = { overdue: [], today: [], upcoming: [], none: [] };
+    tasks.forEach(t => {
+      if (t.d) {
+        const dl = new Date(t.d).getTime();
+        if (sod(dl) === todayStart) groups.today.push(t);
+        else if (dl < now) groups.overdue.push(t);
+        else groups.upcoming.push(t);
+      } else groups.none.push(t);
+    });
+    this.renderGroup(list, 'Просрочено', groups.overdue, '#be185d');
+    this.renderGroup(list, 'Сегодня', groups.today, '#d97706');
+    this.renderGroup(list, 'Предстоит', groups.upcoming, '#8b5cf6');
+    this.renderGroup(list, 'Без дедлайна', groups.none, '#a78bfa');
+  }
+
+  renderGroup(container, title, items, color) {
+    if (!items.length) return;
+    const wrap = document.createElement('div');
+    wrap.style.display = 'flex'; wrap.style.flexDirection = 'column'; wrap.style.gap = '10px';
+    const h = document.createElement('div');
+    h.textContent = title + ' (' + items.length + ')';
+    h.style.fontSize = '13px'; h.style.fontWeight = '700'; h.style.color = color; h.style.textTransform = 'uppercase'; h.style.letterSpacing = '0.5px';
+    wrap.appendChild(h);
+    items.forEach(t => wrap.appendChild(this.taskCard(t)));
+    container.appendChild(wrap);
+  }
+
+  taskCard(t) {
+    const on = !!(this.selected && this.selected[t.i]);
+    const card = document.createElement('div');
+    card.style.display = 'flex'; card.style.alignItems = 'flex-start'; card.style.gap = '12px';
+    card.style.padding = '14px 16px'; card.style.borderRadius = '14px'; card.style.cursor = 'pointer'; card.style.transition = 'all 0.15s ease';
+    card.style.border = on ? '2px solid #8b5cf6' : '2px solid #e9d5ff';
+    card.style.background = on ? '#f5f3ff' : 'white';
+
+    const dot = document.createElement('div');
+    dot.className = 'selDot';
+    dot.style.flex = '0 0 auto'; dot.style.width = '22px'; dot.style.height = '22px'; dot.style.borderRadius = '7px';
+    dot.style.border = on ? '2px solid transparent' : '2px solid #c4b5fd';
+    dot.style.background = on ? 'linear-gradient(135deg, #a78bfa, #8b5cf6)' : 'white';
+    dot.style.color = 'white'; dot.style.display = 'flex'; dot.style.alignItems = 'center'; dot.style.justifyContent = 'center'; dot.style.fontSize = '13px'; dot.style.marginTop = '1px';
+    dot.textContent = on ? '✓' : '';
+    card.appendChild(dot);
+
+    const main = document.createElement('div'); main.style.flex = '1'; main.style.minWidth = '0';
+    const titleRow = document.createElement('div'); titleRow.style.display = 'flex'; titleRow.style.alignItems = 'center'; titleRow.style.gap = '8px';
+    const pdot = document.createElement('span'); pdot.style.flex = '0 0 auto'; pdot.style.width = '8px'; pdot.style.height = '8px'; pdot.style.borderRadius = '50%'; pdot.style.background = t.p === 'high' ? '#be185d' : '#8b5cf6';
+    titleRow.appendChild(pdot);
+    const ti = document.createElement('div'); ti.textContent = (t.k === 'reminder' ? '⏰ ' : '') + (t.t || '(без названия)');
+    ti.style.fontWeight = '600'; ti.style.color = '#2d1b69'; ti.style.fontSize = '15px'; ti.style.overflow = 'hidden'; ti.style.textOverflow = 'ellipsis'; ti.style.whiteSpace = 'nowrap';
+    titleRow.appendChild(ti);
+    main.appendChild(titleRow);
+
+    if (t.d) {
+      const dl = new Date(t.d); const overdue = dl.getTime() < Date.now();
+      const meta = document.createElement('div'); meta.style.fontSize = '12px'; meta.style.marginTop = '4px'; meta.style.fontWeight = '600';
+      meta.style.color = overdue ? '#be185d' : '#8b5cf6';
+      meta.textContent = '📅 ' + dl.toLocaleString([], { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+      main.appendChild(meta);
+    }
+    if (Array.isArray(t.g) && t.g.length) {
+      const tags = document.createElement('div'); tags.style.display = 'flex'; tags.style.flexWrap = 'wrap'; tags.style.gap = '6px'; tags.style.marginTop = '6px';
+      t.g.forEach(tag => { const c = document.createElement('span'); c.textContent = tag; c.style.fontSize = '11px'; c.style.padding = '2px 8px'; c.style.borderRadius = '8px'; c.style.background = '#f3e8ff'; c.style.color = '#6d28d9'; c.style.fontWeight = '500'; tags.appendChild(c); });
+      main.appendChild(tags);
+    }
+    card.appendChild(main);
+    card.addEventListener('click', () => this.toggleSelect(t.i, card));
+    return card;
   }
 
   getInputTags() {
