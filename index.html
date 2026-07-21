@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<!-- PMK-MINIAPP-VERSION: 3 (purple design + tasks tracker tab) -->
+<!-- PMK-MINIAPP-VERSION: 4 (custom swipe date strip + time slider) -->
 <html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="pmk-miniapp-version" content="3">
+<meta name="pmk-miniapp-version" content="4">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -40,6 +40,11 @@
   }
   .form-container { animation: slideInUp 0.5s ease-out; }
   .fade-in { animation: slideInUp 0.3s ease-out; }
+  .pmk-datestrip { scrollbar-width: none; -ms-overflow-style: none; }
+  .pmk-datestrip::-webkit-scrollbar { display: none; }
+  .pmk-tslider { -webkit-appearance: none; appearance: none; height: 8px; border-radius: 6px; outline: none; }
+  .pmk-tslider::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 22px; height: 22px; border-radius: 50%; background: linear-gradient(135deg, #a78bfa, #8b5cf6); cursor: pointer; box-shadow: 0 1px 4px rgba(139,92,246,0.5); }
+  .pmk-tslider::-moz-range-thumb { width: 22px; height: 22px; border: none; border-radius: 50%; background: #8b5cf6; cursor: pointer; }
 </style>
 </head>
 <body>
@@ -98,7 +103,7 @@
         <div id="appearanceContainer" style="opacity: 0; max-height: 0; overflow: hidden; transition: opacity 0.3s ease, max-height 0.3s ease;">
           <div style="display: flex; flex-direction: column; gap: 8px;">
             <label style="font-size: 14px; font-weight: 600; color: #2d1b69;">Появление (когда напомнить) <span style="color: #8b5cf6;">*</span></label>
-            <input type="datetime-local" id="appearAt" style="padding: 14px 16px; border: 2px solid #e9d5ff; border-radius: 14px; background: white; color: #2d1b69; font-size: 15px; outline: none; transition: all 0.2s ease;" />
+            <div id="appearAt"></div>
           </div>
         </div>
 
@@ -110,7 +115,7 @@
 
         <!-- Deadline date (collapsible) -->
         <div id="deadlineContainer" style="opacity: 0; max-height: 0; overflow: hidden; transition: opacity 0.3s ease, max-height 0.3s ease;">
-          <input type="datetime-local" id="deadline" style="padding: 14px 16px; border: 2px solid #e9d5ff; border-radius: 14px; background: white; color: #2d1b69; font-size: 15px; width: 100%; outline: none; transition: all 0.2s ease;" />
+          <div id="deadline"></div>
         </div>
 
         <!-- Tags -->
@@ -145,6 +150,82 @@
 </div>
 
 <script>
+function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+
+// Custom date/time picker: swipeable date strip ("barrel") + 10-min time slider.
+function buildPicker(container, initialISO, onChange) {
+  container.innerHTML = '';
+  const start = initialISO ? new Date(initialISO) : new Date();
+  let sel = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+  let minutes = start.getHours() * 60 + start.getMinutes();
+  minutes = Math.round(minutes / 10) * 10; if (minutes > 1430) minutes = 1430; if (minutes < 0) minutes = 0;
+  const WD = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
+
+  const card = document.createElement('div');
+  card.style.cssText = 'background:#f5f3ff; border:2px solid #e9d5ff; border-radius:16px; padding:14px;';
+  const header = document.createElement('div');
+  header.style.cssText = 'text-align:center; font-weight:600; color:#6d28d9; margin-bottom:10px; font-size:15px;';
+  card.appendChild(header);
+  const strip = document.createElement('div');
+  strip.className = 'pmk-datestrip';
+  strip.style.cssText = 'display:flex; gap:8px; overflow-x:auto; scroll-snap-type:x proximity; padding:2px; -webkit-overflow-scrolling:touch;';
+  card.appendChild(strip);
+  const timeRow = document.createElement('div');
+  timeRow.style.cssText = 'display:flex; align-items:center; gap:12px; margin-top:14px;';
+  const timeLabel = document.createElement('div');
+  timeLabel.style.cssText = 'font-weight:700; color:#2d1b69; min-width:54px; font-size:16px;';
+  const slider = document.createElement('input');
+  slider.type = 'range'; slider.min = '0'; slider.max = '1430'; slider.step = '10'; slider.value = String(minutes);
+  slider.className = 'pmk-tslider'; slider.style.cssText = 'flex:1; accent-color:#8b5cf6;';
+  timeRow.appendChild(timeLabel); timeRow.appendChild(slider);
+  card.appendChild(timeRow);
+  container.appendChild(card);
+
+  const cells = [];
+  const fmtTime = m => pad2(Math.floor(m / 60)) + ':' + pad2(m % 60);
+  function updateHeader() { const s = sel.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' }); header.textContent = s.charAt(0).toUpperCase() + s.slice(1); }
+  function emit() { const d = new Date(sel.getFullYear(), sel.getMonth(), sel.getDate(), Math.floor(minutes / 60), minutes % 60, 0, 0); onChange(d.toISOString()); }
+  function paintCell(c) {
+    const d = c._date;
+    const same = d.getFullYear() === sel.getFullYear() && d.getMonth() === sel.getMonth() && d.getDate() === sel.getDate();
+    const wd = c.children[0], num = c.children[1];
+    if (same) { c.style.background = 'linear-gradient(135deg, #a78bfa, #8b5cf6)'; wd.style.color = '#ede9fe'; num.style.color = '#ffffff'; }
+    else { c.style.background = 'transparent'; wd.style.color = '#a78bfa'; num.style.color = '#2d1b69'; }
+  }
+  function buildStrip() {
+    strip.innerHTML = ''; cells.length = 0;
+    const base = new Date(sel);
+    for (let i = -60; i <= 60; i++) {
+      const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + i);
+      const cell = document.createElement('div');
+      cell.style.cssText = 'scroll-snap-align:center; flex:0 0 auto; width:46px; text-align:center; padding:8px 0; border-radius:12px; cursor:pointer;';
+      const wd = document.createElement('div'); wd.textContent = WD[d.getDay()]; wd.style.cssText = 'font-size:11px; font-weight:500;';
+      const num = document.createElement('div'); num.textContent = String(d.getDate()); num.style.cssText = 'font-size:16px; font-weight:600; margin-top:2px;';
+      cell.appendChild(wd); cell.appendChild(num); cell._date = d;
+      cell.addEventListener('click', () => { sel = new Date(d.getFullYear(), d.getMonth(), d.getDate()); updateHeader(); cells.forEach(paintCell); emit(); centerOn(cell); });
+      strip.appendChild(cell); cells.push(cell); paintCell(cell);
+    }
+  }
+  function centerOn(cell) { if (cell && strip.clientWidth) strip.scrollTo({ left: cell.offsetLeft - strip.clientWidth / 2 + cell.clientWidth / 2, behavior: 'smooth' }); }
+  function recenter() { requestAnimationFrame(() => { const c = cells[60]; if (c && strip.clientWidth) strip.scrollLeft = c.offsetLeft - strip.clientWidth / 2 + c.clientWidth / 2; }); }
+
+  updateHeader(); buildStrip(); recenter();
+  timeLabel.textContent = fmtTime(minutes);
+  slider.addEventListener('input', () => { minutes = parseInt(slider.value, 10) || 0; timeLabel.textContent = fmtTime(minutes); emit(); });
+  emit();
+
+  return {
+    recenter,
+    setValue(iso) {
+      const d = new Date(iso); if (isNaN(d)) return;
+      sel = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+      minutes = Math.round((d.getHours() * 60 + d.getMinutes()) / 10) * 10;
+      slider.value = String(minutes); timeLabel.textContent = fmtTime(minutes);
+      updateHeader(); buildStrip(); recenter(); emit();
+    }
+  };
+}
+
 class PriorityMatrixApp {
   constructor() {
     this.state = {
@@ -168,10 +249,18 @@ class PriorityMatrixApp {
 
   init() {
     this.parseUrlParams();
+    this.buildPickers();
     this.attachEventListeners();
     this.updateUI();
     this.setupTelegramIntegration();
     if (this.state.currentView === 'tasks') this.renderTasksView();
+  }
+
+  buildPickers() {
+    const a = document.getElementById('appearAt');
+    if (a) this.appearPicker = buildPicker(a, this.state.appearAt || '', (iso) => { this.state.appearAt = iso; this.hideError(); });
+    const d = document.getElementById('deadline');
+    if (d) this.deadlinePicker = buildPicker(d, this.state.deadline || '', (iso) => { this.state.deadline = iso; this.hideError(); });
   }
 
   parseUrlParams() {
@@ -198,9 +287,9 @@ class PriorityMatrixApp {
         this.state.title = data.title || '';
         this.state.priority = data.priority || 'high';
         this.state.description = data.description || '';
-        this.state.appearAt = data.appearAt ? this.toLocalDateTime(data.appearAt) : '';
+        this.state.appearAt = data.appearAt || '';
         this.state.hasDeadline = data.hasDeadline || false;
-        this.state.deadline = data.deadline ? this.toLocalDateTime(data.deadline) : '';
+        this.state.deadline = data.deadline || '';
         this.state.tags = Array.isArray(data.tags) ? data.tags.join(', ') : data.tags || '';
       }
     } else if (mode === 'reminder') {
@@ -228,10 +317,8 @@ class PriorityMatrixApp {
 
     document.getElementById('title').addEventListener('input', (e) => { this.state.title = e.target.value; this.hideError(); });
     document.getElementById('description').addEventListener('input', (e) => { this.state.description = e.target.value; });
-    document.getElementById('appearAt').addEventListener('input', (e) => { this.state.appearAt = e.target.value; this.hideError(); });
     document.getElementById('tags').addEventListener('input', (e) => { this.state.tags = e.target.value; this.renderTagSuggest(); });
     document.getElementById('hasDeadline').addEventListener('change', (e) => { this.state.hasDeadline = e.target.checked; this.updateUI(); });
-    document.getElementById('deadline').addEventListener('input', (e) => { this.state.deadline = e.target.value; this.hideError(); });
 
     document.getElementById('deadlineCheckbox').addEventListener('click', (e) => {
       if (e.target && e.target.id === 'hasDeadline') return;
@@ -270,7 +357,8 @@ class PriorityMatrixApp {
     const appearanceContainer = document.getElementById('appearanceContainer');
     if (this.state.typeValue === 'reminder') {
       appearanceContainer.style.opacity = '1';
-      appearanceContainer.style.maxHeight = '500px';
+      appearanceContainer.style.maxHeight = '600px';
+      if (this.appearPicker) this.appearPicker.recenter();
     } else {
       appearanceContainer.style.opacity = '0';
       appearanceContainer.style.maxHeight = '0';
@@ -279,7 +367,8 @@ class PriorityMatrixApp {
     const deadlineContainer = document.getElementById('deadlineContainer');
     if (this.state.hasDeadline) {
       deadlineContainer.style.opacity = '1';
-      deadlineContainer.style.maxHeight = '500px';
+      deadlineContainer.style.maxHeight = '600px';
+      if (this.deadlinePicker) this.deadlinePicker.recenter();
     } else {
       deadlineContainer.style.opacity = '0';
       deadlineContainer.style.maxHeight = '0';
@@ -300,8 +389,6 @@ class PriorityMatrixApp {
     document.getElementById('hasDeadline').checked = this.state.hasDeadline;
     document.getElementById('title').value = this.state.title;
     document.getElementById('description').value = this.state.description;
-    document.getElementById('appearAt').value = this.state.appearAt;
-    document.getElementById('deadline').value = this.state.deadline;
     document.getElementById('tags').value = this.state.tags;
 
     this.renderTagSuggest();
@@ -554,8 +641,8 @@ class PriorityMatrixApp {
     };
 
     if (this.state.mode === 'edit' && this.state.editId) payload.id = this.state.editId;
-    if (this.state.typeValue === 'reminder' && this.state.appearAt) payload.appearAt = this.fromLocalDateTime(this.state.appearAt);
-    if (payload.hasDeadline) payload.deadline = this.fromLocalDateTime(this.state.deadline);
+    if (this.state.typeValue === 'reminder' && this.state.appearAt) payload.appearAt = this.state.appearAt;
+    if (payload.hasDeadline) payload.deadline = this.state.deadline;
 
     if (typeof Telegram !== 'undefined' && Telegram.WebApp && Telegram.WebApp.sendData) {
       Telegram.WebApp.sendData(JSON.stringify(payload));
