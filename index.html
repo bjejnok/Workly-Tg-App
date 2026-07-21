@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<!-- PMK-MINIAPP-VERSION: 4 (custom swipe date strip + time slider) -->
+<!-- PMK-MINIAPP-VERSION: 5 (long-press task -> full edit card) -->
 <html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="pmk-miniapp-version" content="4">
+<meta name="pmk-miniapp-version" content="5">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -535,8 +535,36 @@ class PriorityMatrixApp {
       main.appendChild(tags);
     }
     card.appendChild(main);
-    card.addEventListener('click', () => this.toggleSelect(t.i, card));
+
+    // Short tap toggles the checkbox; long-press (hold ~500ms) opens the full edit card.
+    let pressTimer = null, longFired = false;
+    const startPress = () => { longFired = false; if (pressTimer) clearTimeout(pressTimer); pressTimer = setTimeout(() => { longFired = true; if (window.Telegram && Telegram.WebApp && Telegram.WebApp.HapticFeedback) { try { Telegram.WebApp.HapticFeedback.impactOccurred('medium'); } catch (e) {} } this.openTaskFromTracker(t); }, 500); };
+    const cancelPress = () => { if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; } };
+    card.addEventListener('mousedown', startPress);
+    card.addEventListener('mouseup', cancelPress);
+    card.addEventListener('mouseleave', cancelPress);
+    card.addEventListener('touchstart', startPress, { passive: true });
+    card.addEventListener('touchend', cancelPress);
+    card.addEventListener('touchmove', cancelPress);
+    card.addEventListener('click', (e) => { if (longFired) { longFired = false; e.preventDefault(); e.stopPropagation(); return; } this.toggleSelect(t.i, card); });
     return card;
+  }
+
+  openTaskFromTracker(t) {
+    this.state.mode = 'edit';
+    this.state.editId = t.i;
+    this.state.typeValue = t.k === 'reminder' ? 'reminder' : 'task';
+    this.state.title = t.t || '';
+    this.state.priority = t.p === 'low' ? 'low' : 'high';
+    this.state.description = t.s || '';
+    this.state.tags = Array.isArray(t.g) ? t.g.join(', ') : (t.g || '');
+    this.state.hasDeadline = !!t.d;
+    this.state.deadline = t.d || '';
+    this.state.appearAt = t.a || '';
+    if (this.appearPicker && this.state.appearAt) this.appearPicker.setValue(this.state.appearAt);
+    if (this.deadlinePicker && this.state.deadline) this.deadlinePicker.setValue(this.state.deadline);
+    this.switchView('create');
+    this.updateUI();
   }
 
   getInputTags() {
