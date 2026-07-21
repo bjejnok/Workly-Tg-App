@@ -1,8 +1,10 @@
 <!DOCTYPE html>
+<!-- PMK-MINIAPP-VERSION: 2 (purple Outfit design) -->
 <html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="pmk-miniapp-version" content="2">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -108,6 +110,7 @@
         <div style="display: flex; flex-direction: column; gap: 8px;">
           <label style="font-size: 14px; font-weight: 600; color: #2d1b69;">Теги</label>
           <input type="text" id="tags" placeholder="jira, billing" style="padding: 14px 16px; border: 2px solid #e9d5ff; border-radius: 14px; background: white; color: #2d1b69; font-size: 15px; outline: none; transition: all 0.2s ease;" />
+          <div id="tagSuggest" style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px;"></div>
         </div>
 
         <!-- Error message -->
@@ -156,6 +159,9 @@ class PriorityMatrixApp {
     const mode = params.get('mode') || 'create';
     const editRaw = params.get('edit');
 
+    const allRaw = params.get('alltags') || '';
+    this.allTags = Array.from(new Set(allRaw.split(',').map(s => s.trim()).filter(Boolean)));
+
     this.state.mode = mode;
 
     if (editRaw) {
@@ -199,7 +205,7 @@ class PriorityMatrixApp {
     document.getElementById('title').addEventListener('input', (e) => { this.state.title = e.target.value; this.hideError(); });
     document.getElementById('description').addEventListener('input', (e) => { this.state.description = e.target.value; });
     document.getElementById('appearAt').addEventListener('input', (e) => { this.state.appearAt = e.target.value; this.hideError(); });
-    document.getElementById('tags').addEventListener('input', (e) => { this.state.tags = e.target.value; });
+    document.getElementById('tags').addEventListener('input', (e) => { this.state.tags = e.target.value; this.renderTagSuggest(); });
     document.getElementById('hasDeadline').addEventListener('change', (e) => { this.state.hasDeadline = e.target.checked; this.updateUI(); });
     document.getElementById('deadline').addEventListener('input', (e) => { this.state.deadline = e.target.value; this.hideError(); });
 
@@ -276,6 +282,53 @@ class PriorityMatrixApp {
     document.getElementById('appearAt').value = this.state.appearAt;
     document.getElementById('deadline').value = this.state.deadline;
     document.getElementById('tags').value = this.state.tags;
+
+    this.renderTagSuggest();
+  }
+
+  getInputTags() {
+    return (this.state.tags || '').split(',').map(s => s.trim()).filter(Boolean);
+  }
+
+  setInputTags(arr) {
+    const seen = {}, out = [];
+    arr.forEach(t => { const k = t.toLowerCase(); if (t && !seen[k]) { seen[k] = 1; out.push(t); } });
+    this.state.tags = out.join(', ');
+    document.getElementById('tags').value = this.state.tags;
+  }
+
+  toggleTag(tag) {
+    const cur = this.getInputTags();
+    const i = cur.findIndex(t => t.toLowerCase() === tag.toLowerCase());
+    if (i >= 0) cur.splice(i, 1); else cur.push(tag);
+    this.setInputTags(cur);
+    this.renderTagSuggest();
+  }
+
+  renderTagSuggest() {
+    const box = document.getElementById('tagSuggest');
+    if (!box) return;
+    box.innerHTML = '';
+    const all = this.allTags || [];
+    if (!all.length) { box.style.display = 'none'; return; }
+    box.style.display = 'flex';
+    const active = this.getInputTags().map(t => t.toLowerCase());
+    all.forEach(tag => {
+      const on = active.indexOf(tag.toLowerCase()) >= 0;
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.textContent = (on ? '✓ ' : '') + tag;
+      chip.style.padding = '6px 12px';
+      chip.style.borderRadius = '12px';
+      chip.style.fontSize = '13px';
+      chip.style.fontWeight = '500';
+      chip.style.cursor = 'pointer';
+      chip.style.transition = 'all 0.2s ease';
+      if (on) { chip.style.background = 'linear-gradient(135deg, #a78bfa, #8b5cf6)'; chip.style.color = 'white'; chip.style.border = '2px solid transparent'; }
+      else { chip.style.background = 'white'; chip.style.color = '#6d28d9'; chip.style.border = '2px solid #e9d5ff'; }
+      chip.addEventListener('click', (e) => { e.preventDefault(); this.toggleTag(tag); });
+      box.appendChild(chip);
+    });
   }
 
   updateTypeToggleButtons() {
